@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <div class="app" id="app">
@@ -94,13 +94,33 @@
     <button type="button" class="x" data-close aria-label="Close">×</button>
     <h2 id="bookTitle">Book an appointment</h2>
     <p>Details bharein, Shifa availability check karke confirm karegi.</p>
-    <form id="bookForm" class="form" novalidate>
-      <label>Patient name<input id="bName" type="text" maxlength="60" placeholder="e.g. Ayesha Khan" required></label>
+    <form id="bookForm" class="form" autocomplete="off" novalidate>
+      <label>Patient name<input id="bName" name="patient_entry_id" type="text" maxlength="60" placeholder="Enter patient full name" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" required></label>
       <div class="row">
         <label>Date<input id="bDate" type="date" required></label>
-        <label>Preferred time<input id="bTime" type="time" required></label>
+        <label>Preferred time
+          <div class="time-wrap" id="timeWrap">
+            <input id="bTime" type="time" required>
+            <button type="button" class="time-trigger" id="timeTrigger" aria-haspopup="dialog" aria-expanded="false" aria-label="Preferred time">
+              <span id="timeTriggerText" class="placeholder">Select time</span>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            </button>
+            <div class="wheel-pop" id="timeWheelPop" role="dialog" aria-label="Select preferred time" hidden>
+              <div class="wheel-head">
+                <span>Hour</span>
+                <span>Min</span>
+              </div>
+              <div class="wheel-stage">
+                <div class="wheel-highlight" aria-hidden="true"></div>
+                <div class="wheel-col" id="wheelHour" role="listbox" aria-label="Hour"></div>
+                <div class="wheel-sep" aria-hidden="true">:</div>
+                <div class="wheel-col" id="wheelMin" role="listbox" aria-label="Minute"></div>
+              </div>
+            </div>
+          </div>
+        </label>
       </div>
-      <label>Doctor <em>(optional)</em><input id="bDoctor" type="text" maxlength="60" placeholder="Any available doctor"></label>
+      <label>Doctor <em>(optional)</em><input id="bDoctor" name="doctor_entry_id" type="text" maxlength="60" placeholder="Any available doctor" autocomplete="off" spellcheck="false"></label>
       <p class="err" id="bookErr" role="alert"></p>
       <button type="submit" class="cta">Send to Shifa</button>
     </form>
@@ -137,6 +157,6 @@
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

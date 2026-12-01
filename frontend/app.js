@@ -161,11 +161,116 @@
   });
 
   const dateEl = $('bDate');
+  const timeEl = $('bTime');
   const todayStr = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
-  $('bookBtn').addEventListener('click', () => { dateEl.min = todayStr(); openModal('bookModal'); });
+
+  // ---- Desktop-only fixed-center wheel time picker ----
+  const desktopWheelMQ = window.matchMedia('(min-width: 721px) and (pointer: fine)');
+  const timeWrap = $('timeWrap');
+  const timeTrigger = $('timeTrigger');
+  const timeTriggerText = $('timeTriggerText');
+  const timeWheelPop = $('timeWheelPop');
+  const wheelHour = $('wheelHour');
+  const wheelMin = $('wheelMin');
+  const WHEEL_ITEM_H = 38;
+  let selHour = 9, selMin = 0;
+
+  function buildWheelCol(col, count, onPick) {
+    col.replaceChildren();
+    for (let i = 0; i < count; i++) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wheel-item';
+      btn.setAttribute('role', 'option');
+      btn.dataset.val = String(i).padStart(2, '0');
+      btn.textContent = btn.dataset.val;
+      btn.addEventListener('click', () => {
+        col.scrollTo({ top: i * WHEEL_ITEM_H, behavior: 'smooth' });
+        onPick(i);
+      });
+      col.appendChild(btn);
+    }
+  }
+
+  function markWheelCol(col, idx) {
+    Array.from(col.children).forEach((el, i) => {
+      el.classList.toggle('active', i === idx);
+      el.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+    });
+  }
+
+  function commitWheelTime() {
+    const val = String(selHour).padStart(2, '0') + ':' + String(selMin).padStart(2, '0');
+    timeEl.value = val;
+    timeEl.classList.remove('bad');
+    timeTriggerText.textContent = val;
+    timeTriggerText.classList.remove('placeholder');
+  }
+
+  function syncWheelMode() {
+    const active = desktopWheelMQ.matches;
+    timeWrap.classList.toggle('wheel-active', active);
+    if (!active) timeWheelPop.hidden = true;
+  }
+
+  function openWheelPop() {
+    if (!desktopWheelMQ.matches) return;
+    if (timeEl.value && /^\d{2}:\d{2}$/.test(timeEl.value)) {
+      const [h, m] = timeEl.value.split(':').map(Number);
+      selHour = h; selMin = m;
+    }
+    timeWheelPop.hidden = false;
+    timeTrigger.setAttribute('aria-expanded', 'true');
+    wheelHour.scrollTop = selHour * WHEEL_ITEM_H;
+    wheelMin.scrollTop = selMin * WHEEL_ITEM_H;
+    markWheelCol(wheelHour, selHour);
+    markWheelCol(wheelMin, selMin);
+    commitWheelTime();
+  }
+
+  function closeWheelPop() {
+    timeWheelPop.hidden = true;
+    timeTrigger.setAttribute('aria-expanded', 'false');
+  }
+
+  if (wheelHour && wheelMin) {
+    buildWheelCol(wheelHour, 24, (i) => { selHour = i; markWheelCol(wheelHour, i); commitWheelTime(); });
+    buildWheelCol(wheelMin, 60, (i) => { selMin = i; markWheelCol(wheelMin, i); commitWheelTime(); });
+
+    let hRaf = 0, mRaf = 0;
+    wheelHour.addEventListener('scroll', () => {
+      cancelAnimationFrame(hRaf);
+      hRaf = requestAnimationFrame(() => {
+        const idx = Math.max(0, Math.min(23, Math.round(wheelHour.scrollTop / WHEEL_ITEM_H)));
+        if (idx !== selHour) { selHour = idx; markWheelCol(wheelHour, idx); commitWheelTime(); }
+      });
+    }, { passive: true });
+    wheelMin.addEventListener('scroll', () => {
+      cancelAnimationFrame(mRaf);
+      mRaf = requestAnimationFrame(() => {
+        const idx = Math.max(0, Math.min(59, Math.round(wheelMin.scrollTop / WHEEL_ITEM_H)));
+        if (idx !== selMin) { selMin = idx; markWheelCol(wheelMin, idx); commitWheelTime(); }
+      });
+    }, { passive: true });
+
+    timeTrigger.addEventListener('click', () => {
+      if (timeWheelPop.hidden) openWheelPop(); else closeWheelPop();
+    });
+    document.addEventListener('mousedown', (e) => {
+      if (!timeWheelPop.hidden && !timeWrap.contains(e.target)) closeWheelPop();
+    });
+    syncWheelMode();
+    if (desktopWheelMQ.addEventListener) desktopWheelMQ.addEventListener('change', syncWheelMode);
+  }
+
+  $('bookBtn').addEventListener('click', () => {
+    dateEl.min = todayStr();
+    closeWheelPop();
+    openModal('bookModal');
+  });
   $('bookForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    const name = $('bName').value.trim(), date = dateEl.value, time = $('bTime').value, doc = $('bDoctor').value.trim();
+    const name = $('bName').value.trim(), date = dateEl.value, time = timeEl.value, doc = $('bDoctor').value.trim();
     const err = $('bookErr');
     ['bName', 'bDate', 'bTime'].forEach((id) => $(id).classList.remove('bad'));
     const missing = [['bName', name], ['bDate', date], ['bTime', time]].filter((x) => !x[1]);
@@ -176,7 +281,10 @@
     if (date < todayStr()) { dateEl.classList.add('bad'); err.textContent = 'Date guzri hui nahi ho sakti.'; return; }
     err.textContent = '';
     const msg = 'I would like to book an appointment for ' + name + ' on ' + date + ' at ' + time + (doc ? ' with ' + doc : '') + '.';
+    closeWheelPop();
     closeModal($('bookModal')); e.target.reset();
+    timeTriggerText.textContent = 'Select time';
+    timeTriggerText.classList.add('placeholder');
     toast('Details Shifa ko bhej di gayi'); setTimeout(() => send(msg), 250);
   });
 
