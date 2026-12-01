@@ -2,7 +2,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const els = {
-    messages: $('messages'), input: $('input'), send: $('sendBtn'), form: $('composer'),
+    app: $('app'), messages: $('messages'), input: $('input'), send: $('sendBtn'), form: $('composer'),
     counter: $('counter'), chips: $('chips'), subtitle: $('subtitle'),
     pill: $('statusPill'), pillText: $('statusText'), toasts: $('toasts'),
   };
@@ -197,6 +197,28 @@
   fetch('/api/health').then((r) => r.json()).then((h) => {
     setStatus('online', 'Online' + (h.calendar_mode ? ' · ' + h.calendar_mode : ''));
   }).catch(() => setStatus('offline'));
+
+  // ---- mobile virtual keyboard viewport sync ----
+  function syncViewport() {
+    if (!window.visualViewport || !els.app) return;
+    const vv = window.visualViewport;
+    if (vv.height < window.innerHeight - 50) {
+      els.app.style.height = vv.height + 'px';
+      window.scrollTo(0, 0);
+      scrollDown();
+    } else {
+      els.app.style.height = '';
+    }
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncViewport);
+    window.visualViewport.addEventListener('scroll', () => {
+      if (window.visualViewport.height < window.innerHeight - 50) window.scrollTo(0, 0);
+    });
+  }
+  els.input.addEventListener('focus', () => {
+    setTimeout(() => { syncViewport(); scrollDown(); }, 150);
+  });
 
   addMsg(GREETING, 'bot');
 })();
