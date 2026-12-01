@@ -65,7 +65,8 @@ app.include_router(router)
 
 # Static frontend — mounted last so it doesn't shadow the /api routes.
 _FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
-app.mount("/", StaticFiles(directory=_FRONTEND_DIR, html=True), name="frontend")
+if _FRONTEND_DIR.exists():
+    app.mount("/", StaticFiles(directory=_FRONTEND_DIR, html=True), name="frontend")
 
 logger.info("Clinic AI Receptionist ready.")
 
