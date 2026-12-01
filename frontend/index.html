@@ -1,80 +1,142 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Green Valley Family Clinic - Chat with reception</title>
-  <meta name="description" content="Ask questions or book an appointment with the Green Valley Family Clinic virtual receptionist.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%230f766e'/%3E%3Cpath d='M41 22h18v19h19v18H59v19H41V59H22V41h19z' fill='white'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shifa – Clinic Receptionist</title>
+<meta name="theme-color" content="#3F5A62">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="shell">
+<div class="app" id="app">
 
-    <!-- Left: the "front desk" board -->
-    <aside class="desk" aria-label="Clinic information">
-      <div class="brand">
-        <svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="currentColor"/><path d="M41 22h18v19h19v18H59v19H41V59H22V41h19z" fill="var(--desk-ink)"/></svg>
-        <div>
-          <h1>Green Valley<br>Family Clinic</h1>
-        </div>
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
       </div>
+      <div class="brand-text">
+        <strong>Shifa</strong>
+        <span>Clinic receptionist</span>
+      </div>
+      <span class="status" id="statusPill" data-state="checking" title="Server status"><i></i><b id="statusText">Connecting</b></span>
+    </div>
 
-      <p class="desk-lead">Ask us anything, or pick a time for your visit. Our virtual receptionist is here around the clock.</p>
+    <nav class="nav" aria-label="Actions">
+      <button class="nav-btn primary" id="bookBtn" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+        <span class="label">Book appointment</span>
+      </button>
+      <button class="nav-btn" id="infoBtn" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+        <span class="label">Clinic info</span>
+      </button>
+      <button class="nav-btn" id="newChatBtn" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        <span class="label">New chat</span>
+      </button>
+    </nav>
 
-      <section class="board" aria-labelledby="hours-title">
-        <h2 id="hours-title">Opening hours</h2>
-        <ul id="hours">
-          <li data-day="1"><span>Monday</span><span>9:00 AM - 5:00 PM</span></li>
-          <li data-day="2"><span>Tuesday</span><span>9:00 AM - 5:00 PM</span></li>
-          <li data-day="3"><span>Wednesday</span><span>9:00 AM - 5:00 PM</span></li>
-          <li data-day="4"><span>Thursday</span><span>9:00 AM - 5:00 PM</span></li>
-          <li data-day="5"><span>Friday</span><span>9:00 AM - 5:00 PM</span></li>
-          <li data-day="6"><span>Saturday</span><span>9:00 AM - 5:00 PM</span></li>
-          <li data-day="0" class="closed"><span>Sunday</span><span>Closed</span></li>
-        </ul>
-      </section>
+    <p class="side-note">English, Roman Urdu ya mixed — jis mein comfortable hon, usi mein likhein.</p>
+  </aside>
 
-      <address class="contact">
-        12 Healthway Street, Downtown, Springfield<br>
-        <a href="tel:+15550102030">+1 (555) 010-2030</a>
-        <span class="emergency">Emergency line: <a href="tel:+15550109999">+1 (555) 010-9999</a></span>
-      </address>
-    </aside>
+  <main class="chat">
+    <header class="chat-head">
+      <div class="avatar" aria-hidden="true">S</div>
+      <div>
+        <h1>Chat with Shifa</h1>
+        <p id="subtitle">Usually replies in a few seconds</p>
+      </div>
+    </header>
 
-    <!-- Right: the chat -->
-    <main class="chat" aria-label="Chat with the receptionist">
-      <header class="chat-head">
-        <div class="who">
-          <span class="avatar" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z" fill="currentColor"/></svg>
-          </span>
-          <div>
-            <strong>Virtual receptionist</strong>
-            <small><span class="dot" aria-hidden="true"></span><span id="status-text">Online</span></small>
-          </div>
-        </div>
-        <button id="reset" class="ghost" type="button">New chat</button>
-      </header>
+    <div class="messages" id="messages" role="log" aria-live="polite" aria-label="Conversation"></div>
 
-      <div id="messages" class="messages" role="log" aria-live="polite" aria-label="Conversation"></div>
+    <div class="chips" id="chips" aria-label="Quick replies">
+      <button type="button" class="chip" data-msg="What are the clinic timings?">Clinic timings</button>
+      <button type="button" class="chip" data-msg="Doctor ki fees kitni hai?">Doctor ki fees</button>
+      <button type="button" class="chip" data-msg="Where is the clinic located?">Location</button>
+      <button type="button" class="chip" data-msg="Mujhe kal appointment chahiye">Kal appointment</button>
+    </div>
 
-      <div id="chips" class="chips" aria-label="Quick questions"></div>
+    <form class="composer" id="composer" autocomplete="off">
+      <div class="field">
+        <textarea id="input" rows="1" maxlength="1000" placeholder="Apna message yahan likhein…" aria-label="Message"></textarea>
+        <span class="counter" id="counter" aria-hidden="true">0/1000</span>
+      </div>
+      <button type="submit" class="send" id="sendBtn" aria-label="Send message" disabled>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+    </form>
+  </main>
+</div>
 
-      <form id="composer" class="composer" autocomplete="off">
-        <label for="input" class="sr-only">Your message</label>
-        <textarea id="input" rows="1" maxlength="1000" placeholder="Type your question or say 'book an appointment'"></textarea>
-        <button id="send" type="submit" aria-label="Send message">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12 2-12 2z" fill="currentColor"/></svg>
-        </button>
-      </form>
-      <p class="fine">This assistant can't give medical advice. In an emergency, call your local emergency number.</p>
-    </main>
-
+<!-- Welcome modal -->
+<div class="modal open" id="welcomeModal" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+  <div class="sheet">
+    <div class="logo big" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>
+    <h2 id="welcomeTitle">Assalam o Alaikum, main Shifa hoon</h2>
+    <p>Appointment book karein ya clinic ke bare mein kuch bhi poochein. Kaise shuru karna chahenge?</p>
+    <div class="lang-grid">
+      <button type="button" class="lang" data-start="Hi"><b>English</b><span>Hi, I need help</span></button>
+      <button type="button" class="lang" data-start="Assalam o Alaikum"><b>Roman Urdu</b><span>Assalam o Alaikum</span></button>
+      <button type="button" class="lang" data-start="Hi, mujhe appointment chahiye"><b>Mixed</b><span>Hi, mujhe appointment chahiye</span></button>
+    </div>
+    <button type="button" class="link-btn" data-close>Pehle khud type karunga</button>
   </div>
-  <script src="app.js"></script>
+</div>
+
+<!-- Booking modal -->
+<div class="modal" id="bookModal" role="dialog" aria-modal="true" aria-labelledby="bookTitle" aria-hidden="true">
+  <div class="sheet">
+    <button type="button" class="x" data-close aria-label="Close">×</button>
+    <h2 id="bookTitle">Book an appointment</h2>
+    <p>Details bharein, Shifa availability check karke confirm karegi.</p>
+    <form id="bookForm" class="form" novalidate>
+      <label>Patient name<input id="bName" type="text" maxlength="60" placeholder="e.g. Ayesha Khan" required></label>
+      <div class="row">
+        <label>Date<input id="bDate" type="date" required></label>
+        <label>Preferred time<input id="bTime" type="time" required></label>
+      </div>
+      <label>Doctor <em>(optional)</em><input id="bDoctor" type="text" maxlength="60" placeholder="Any available doctor"></label>
+      <p class="err" id="bookErr" role="alert"></p>
+      <button type="submit" class="cta">Send to Shifa</button>
+    </form>
+  </div>
+</div>
+
+<!-- Info modal -->
+<div class="modal" id="infoModal" role="dialog" aria-modal="true" aria-labelledby="infoTitle" aria-hidden="true">
+  <div class="sheet">
+    <button type="button" class="x" data-close aria-label="Close">×</button>
+    <h2 id="infoTitle">Poochne ke liye topics</h2>
+    <p>Kisi par tap karein, sawal chat mein bhej diya jayega.</p>
+    <div class="topics">
+      <button type="button" class="topic" data-ask="What are the clinic opening hours?">Opening hours</button>
+      <button type="button" class="topic" data-ask="Which doctors are available and what are their specialities?">Doctors</button>
+      <button type="button" class="topic" data-ask="What are the consultation fees?">Fees</button>
+      <button type="button" class="topic" data-ask="Clinic ka address aur location kya hai?">Address</button>
+      <button type="button" class="topic" data-ask="Kya main appointment cancel ya reschedule kar sakta hoon?">Reschedule</button>
+      <button type="button" class="topic" data-ask="Which payment methods do you accept?">Payments</button>
+    </div>
+  </div>
+</div>
+
+<!-- Reset confirm modal -->
+<div class="modal" id="resetModal" role="alertdialog" aria-modal="true" aria-labelledby="resetTitle" aria-hidden="true">
+  <div class="sheet small">
+    <h2 id="resetTitle">Start a new chat?</h2>
+    <p>Current conversation clear ho jayegi aur Shifa ko name, date ya time yaad nahi rahega.</p>
+    <div class="actions">
+      <button type="button" class="ghost" data-close>Keep chatting</button>
+      <button type="button" class="cta" id="confirmReset">Start new chat</button>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="app.js"></script>
 </body>
 </html>

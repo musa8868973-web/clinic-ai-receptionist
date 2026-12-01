@@ -1,15 +1,15 @@
 """Calendar agent: check free appointment slots and book them.
 
-Two backends, same public functions:
-  * Google Calendar  (MOCK_CALENDAR=false)  - real events on your calendar
-  * Demo / mock mode (MOCK_CALENDAR=true)   - bookings saved in a local JSON file,
-    so you can test the whole chat flow without any Google setup.
+Two backends, same public interface:
+  * Google Calendar  (MOCK_CALENDAR=false)  — real events on your calendar
+  * Demo / mock mode (MOCK_CALENDAR=true)   — bookings saved in a local JSON
+    file so you can test the whole chat flow without any Google setup.
 
-Public functions (these are exposed to the LLM as tools):
-  * check_available_slots(date)
-  * book_appointment(patient_name, date, time)
+Public functions (exposed to the LLM as tools):
+  * check_available_slots(date: str) -> dict
+  * book_appointment(patient_name: str, date: str, time: str) -> dict
 
-Dates are "YYYY-MM-DD" and times are 24-hour "HH:MM".
+All dates are "YYYY-MM-DD"; all times are 24-hour "HH:MM".
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
-import os
 import threading
 from dataclasses import dataclass
 from functools import lru_cache
@@ -25,25 +24,41 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from app.core.config import (
+    get_calendar_id,
+    get_clinic_close,
+    get_clinic_open,
+    get_clinic_timezone,
+    get_credentials_path,
+    get_max_days_ahead,
+    get_mock_bookings_path,
+    get_slot_minutes,
+    get_token_path,
+    get_working_days,
+    is_mock_calendar,
+)
+
 logger = logging.getLogger(__name__)
 
 SCOPES = ["https://www.googleapis.com/auth/calendar"]
-ROOT_DIR = Path(__file__).resolve().parent.parent
 
-# Stops two people from grabbing the same slot at the same moment.
+# Prevents two concurrent requests from grabbing the same slot.
 _booking_lock = threading.Lock()
 
 
-# --------------------------------------------------------------------------- settings
+# ---------------------------------------------------------------------------
+# Settings snapshot
+# ---------------------------------------------------------------------------
+
 @dataclass(frozen=True)
-class Settings:
-    """All calendar settings, read from environment variables (.env)."""
+class _Settings:
+    """Immutable snapshot of calendar-related settings for one operation."""
 
     tz: ZoneInfo
     open_time: dt.time
     close_time: dt.time
     slot_minutes: int
-    working_days: frozenset[int]  # Monday=0 ... Sunday=6
+    working_days: frozenset[int]
     max_days_ahead: int
     calendar_id: str
     credentials_path: Path
@@ -52,20 +67,15 @@ class Settings:
     mock_path: Path
 
 
-def _path(value: str) -> Path:
-    p = Path(value)
-    return p if p.is_absolute() else ROOT_DIR / p
-
-
 def _parse_time(value: str) -> dt.time:
-    """Accept '14:30', '2:30 PM', '2 PM' and return a time object."""
+    """Accept '14:30', '2:30 PM', '2 PM', etc. and return a time object."""
     value = value.strip().upper()
     for fmt in ("%H:%M", "%I:%M %p", "%I:%M%p", "%I %p", "%I%p"):
         try:
             return dt.datetime.strptime(value, fmt).time()
         except ValueError:
             continue
-    raise ValueError(f"Time '{value}' is not valid. Use 24-hour HH:MM, for example 14:30.")
+    raise ValueError(f"Time '{value}' is not valid. Use 24-hour HH:MM, e.g. 14:30.")
 
 
 def _parse_date(value: str) -> dt.date:
@@ -75,47 +85,56 @@ def _parse_date(value: str) -> dt.date:
         raise ValueError(f"Date '{value}' is not valid. Use the format YYYY-MM-DD.") from None
 
 
-def get_settings() -> Settings:
-    """Read settings fresh each time so .env changes are picked up."""
-    days = os.getenv("WORKING_DAYS", "0,1,2,3,4,5")
-    return Settings(
-        tz=ZoneInfo(os.getenv("CLINIC_TIMEZONE", "UTC")),
-        open_time=_parse_time(os.getenv("CLINIC_OPEN", "09:00")),
-        close_time=_parse_time(os.getenv("CLINIC_CLOSE", "17:00")),
-        slot_minutes=int(os.getenv("SLOT_MINUTES", "30")),
-        working_days=frozenset(int(d) for d in days.split(",") if d.strip() != ""),
-        max_days_ahead=int(os.getenv("MAX_DAYS_AHEAD", "60")),
-        calendar_id=os.getenv("GOOGLE_CALENDAR_ID", "primary"),
-        credentials_path=_path(os.getenv("GOOGLE_CREDENTIALS_FILE", "credentials.json")),
-        token_path=_path(os.getenv("GOOGLE_TOKEN_FILE", "token.json")),
-        mock=os.getenv("MOCK_CALENDAR", "false").strip().lower() in {"1", "true", "yes", "on"},
-        mock_path=_path(os.getenv("MOCK_BOOKINGS_FILE", "data/mock_bookings.json")),
+def _load_settings() -> _Settings:
+    """Read the current settings from environment variables."""
+    return _Settings(
+        tz=ZoneInfo(get_clinic_timezone()),
+        open_time=_parse_time(get_clinic_open()),
+        close_time=_parse_time(get_clinic_close()),
+        slot_minutes=get_slot_minutes(),
+        working_days=get_working_days(),
+        max_days_ahead=get_max_days_ahead(),
+        calendar_id=get_calendar_id(),
+        credentials_path=get_credentials_path(),
+        token_path=get_token_path(),
+        mock=is_mock_calendar(),
+        mock_path=get_mock_bookings_path(),
     )
 
 
+# ---------------------------------------------------------------------------
+# Public helpers used by bot_engine / server
+# ---------------------------------------------------------------------------
+
 def is_mock() -> bool:
-    return get_settings().mock
+    """Return True when running in demo (mock) calendar mode."""
+    return is_mock_calendar()
 
 
 def now_in_clinic_tz() -> dt.datetime:
-    return dt.datetime.now(get_settings().tz)
+    """Current datetime in the clinic's configured timezone."""
+    return dt.datetime.now(ZoneInfo(get_clinic_timezone()))
 
 
 def describe_schedule() -> str:
-    """One-line schedule summary that is put into the LLM's system prompt."""
-    cfg = get_settings()
-    names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    days = ", ".join(names[d] for d in sorted(cfg.working_days))
+    """One-line schedule summary injected into the LLM system prompt."""
+    cfg = _load_settings()
+    day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    days = ", ".join(day_names[d] for d in sorted(cfg.working_days))
     return (
-        f"Bookable days: {days}. Hours: {cfg.open_time:%H:%M}-{cfg.close_time:%H:%M} "
-        f"({cfg.tz.key}). Each appointment is {cfg.slot_minutes} minutes. "
+        f"Bookable days: {days}. "
+        f"Hours: {cfg.open_time:%H:%M}–{cfg.close_time:%H:%M} ({cfg.tz.key}). "
+        f"Each appointment is {cfg.slot_minutes} minutes. "
         f"Bookings are allowed up to {cfg.max_days_ahead} days ahead."
     )
 
 
-# --------------------------------------------------------------------------- slot maths
-def _day_slots(day: dt.date, cfg: Settings) -> list[dt.datetime]:
-    """Every possible slot start on a day, e.g. 09:00, 09:30, ... 16:30."""
+# ---------------------------------------------------------------------------
+# Slot arithmetic
+# ---------------------------------------------------------------------------
+
+def _day_slots(day: dt.date, cfg: _Settings) -> list[dt.datetime]:
+    """Every possible slot start on a given day, e.g. 09:00, 09:30, …, 16:30."""
     start = dt.datetime.combine(day, cfg.open_time, tzinfo=cfg.tz)
     end = dt.datetime.combine(day, cfg.close_time, tzinfo=cfg.tz)
     step = dt.timedelta(minutes=cfg.slot_minutes)
@@ -127,13 +146,17 @@ def _day_slots(day: dt.date, cfg: Settings) -> list[dt.datetime]:
     return slots
 
 
-def _overlaps(start: dt.datetime, end: dt.datetime, busy: list[tuple[dt.datetime, dt.datetime]]) -> bool:
-    """True if [start, end) touches any busy interval."""
+def _overlaps(
+    start: dt.datetime,
+    end: dt.datetime,
+    busy: list[tuple[dt.datetime, dt.datetime]],
+) -> bool:
+    """True if [start, end) overlaps any busy interval."""
     return any(start < b_end and end > b_start for b_start, b_end in busy)
 
 
-def _validate_day(day: dt.date, cfg: Settings) -> str | None:
-    """Return an error message if the clinic cannot take bookings on this day."""
+def _validate_day(day: dt.date, cfg: _Settings) -> str | None:
+    """Return an error message if the clinic cannot accept bookings on this day."""
     today = dt.datetime.now(cfg.tz).date()
     if day < today:
         return "That date is in the past. Please choose today or a future date."
@@ -144,54 +167,87 @@ def _validate_day(day: dt.date, cfg: Settings) -> str | None:
     return None
 
 
-# --------------------------------------------------------------------------- backends
-def _read_mock(cfg: Settings) -> list[dict[str, Any]]:
+# ---------------------------------------------------------------------------
+# Mock / demo backend
+# ---------------------------------------------------------------------------
+
+def _read_mock_bookings(cfg: _Settings) -> list[dict[str, Any]]:
     if not cfg.mock_path.exists():
         return []
     try:
-        return json.loads(cfg.mock_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+        raw = cfg.mock_path.read_text(encoding="utf-8")
+        data = json.loads(raw)
+        if not isinstance(data, list):
+            raise ValueError("Expected a JSON array.")
+        return data
+    except (json.JSONDecodeError, ValueError):
         logger.warning("Mock bookings file is corrupted; starting fresh.")
         return []
 
 
+# ---------------------------------------------------------------------------
+# Google Calendar backend
+# ---------------------------------------------------------------------------
+
 @lru_cache(maxsize=1)
 def _google_service() -> Any:
-    """Log in to Google once (opens a browser the first time) and reuse the connection."""
-    # Imported here so demo mode works even if the Google libraries are missing.
-    from google.auth.transport.requests import Request
-    from google.oauth2.credentials import Credentials
-    from google_auth_oauthlib.flow import InstalledAppFlow
-    from googleapiclient.discovery import build
+    """Authenticate with Google once; reuse the connection for the process lifetime.
 
-    cfg = get_settings()
+    The lru_cache is intentionally module-level so credentials are loaded only
+    once.  If you need to swap credentials at runtime, restart the process.
+    """
+    # Deferred imports so demo mode works even without the Google libraries.
+    from google.auth.transport.requests import Request  # type: ignore[import-untyped]
+    from google.oauth2.credentials import Credentials  # type: ignore[import-untyped]
+    from google_auth_oauthlib.flow import InstalledAppFlow  # type: ignore[import-untyped]
+    from googleapiclient.discovery import build  # type: ignore[import-untyped]
+
+    cfg = _load_settings()
     creds = None
+
     if cfg.token_path.exists():
         creds = Credentials.from_authorized_user_file(str(cfg.token_path), SCOPES)
+
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())  # silently renew an expired token
+            creds.refresh(Request())
         else:
             if not cfg.credentials_path.exists():
                 raise FileNotFoundError(
                     f"Google credentials not found at {cfg.credentials_path}. "
-                    "Download credentials.json from Google Cloud Console, or set MOCK_CALENDAR=true."
+                    "Download credentials.json from Google Cloud Console, "
+                    "or set MOCK_CALENDAR=true in your .env."
                 )
-            flow = InstalledAppFlow.from_client_secrets_file(str(cfg.credentials_path), SCOPES)
+            flow = InstalledAppFlow.from_client_secrets_file(
+                str(cfg.credentials_path), SCOPES
+            )
             creds = flow.run_local_server(port=0)  # one-time browser sign-in
+
         cfg.token_path.write_text(creds.to_json(), encoding="utf-8")
+
     return build("calendar", "v3", credentials=creds, cache_discovery=False)
 
 
-def _busy_intervals(start: dt.datetime, end: dt.datetime, cfg: Settings) -> list[tuple[dt.datetime, dt.datetime]]:
-    """All busy time ranges between `start` and `end`."""
+# ---------------------------------------------------------------------------
+# Busy-interval resolution
+# ---------------------------------------------------------------------------
+
+def _busy_intervals(
+    start: dt.datetime,
+    end: dt.datetime,
+    cfg: _Settings,
+) -> list[tuple[dt.datetime, dt.datetime]]:
+    """Return all occupied time ranges between *start* and *end*."""
     if cfg.mock:
         return [
-            (dt.datetime.fromisoformat(b["start"]), dt.datetime.fromisoformat(b["end"]))
-            for b in _read_mock(cfg)
+            (
+                dt.datetime.fromisoformat(b["start"]),
+                dt.datetime.fromisoformat(b["end"]),
+            )
+            for b in _read_mock_bookings(cfg)
+            if "start" in b and "end" in b
         ]
 
-    # Google's free/busy API answers "when is this calendar occupied?" in one call.
     body = {
         "timeMin": start.isoformat(),
         "timeMax": end.isoformat(),
@@ -200,7 +256,11 @@ def _busy_intervals(start: dt.datetime, end: dt.datetime, cfg: Settings) -> list
     }
     result = _google_service().freebusy().query(body=body).execute()
     calendars = result.get("calendars", {})
-    busy_list = (calendars.get(cfg.calendar_id) or next(iter(calendars.values()), {})).get("busy", [])
+    busy_list = (
+        calendars.get(cfg.calendar_id)
+        or next(iter(calendars.values()), {})
+    ).get("busy", [])
+
     return [
         (
             dt.datetime.fromisoformat(b["start"].replace("Z", "+00:00")).astimezone(cfg.tz),
@@ -210,11 +270,37 @@ def _busy_intervals(start: dt.datetime, end: dt.datetime, cfg: Settings) -> list
     ]
 
 
-def _create_event(patient_name: str, start: dt.datetime, end: dt.datetime, cfg: Settings) -> dict[str, Any]:
-    """Write the appointment to the backend and return details about it."""
+def _free_slots(day: dt.date, cfg: _Settings) -> list[dt.datetime]:
+    """Return slots on *day* that are neither busy nor already in the past."""
+    slots = _day_slots(day, cfg)
+    if not slots:
+        return []
+    step = dt.timedelta(minutes=cfg.slot_minutes)
+    busy = _busy_intervals(slots[0], slots[-1] + step, cfg)
+    now = dt.datetime.now(cfg.tz)
+    return [s for s in slots if s > now and not _overlaps(s, s + step, busy)]
+
+
+# ---------------------------------------------------------------------------
+# Event creation
+# ---------------------------------------------------------------------------
+
+def _create_event(
+    patient_name: str,
+    start: dt.datetime,
+    end: dt.datetime,
+    cfg: _Settings,
+) -> dict[str, Any]:
+    """Write the appointment to the backend and return a dict with its ID/link."""
     if cfg.mock:
-        bookings = _read_mock(cfg)
-        bookings.append({"patient": patient_name, "start": start.isoformat(), "end": end.isoformat()})
+        bookings = _read_mock_bookings(cfg)
+        bookings.append(
+            {
+                "patient": patient_name,
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+            }
+        )
         cfg.mock_path.parent.mkdir(parents=True, exist_ok=True)
         cfg.mock_path.write_text(json.dumps(bookings, indent=2), encoding="utf-8")
         return {"event_id": f"demo-{len(bookings)}", "event_link": None}
@@ -225,25 +311,22 @@ def _create_event(patient_name: str, start: dt.datetime, end: dt.datetime, cfg: 
         "start": {"dateTime": start.isoformat(), "timeZone": cfg.tz.key},
         "end": {"dateTime": end.isoformat(), "timeZone": cfg.tz.key},
     }
-    created = _google_service().events().insert(calendarId=cfg.calendar_id, body=event).execute()
+    created = (
+        _google_service()
+        .events()
+        .insert(calendarId=cfg.calendar_id, body=event)
+        .execute()
+    )
     return {"event_id": created.get("id"), "event_link": created.get("htmlLink")}
 
 
-def _free_slots(day: dt.date, cfg: Settings) -> list[dt.datetime]:
-    """Slots on `day` that are not busy and not already in the past."""
-    slots = _day_slots(day, cfg)
-    if not slots:
-        return []
-    step = dt.timedelta(minutes=cfg.slot_minutes)
-    busy = _busy_intervals(slots[0], slots[-1] + step, cfg)
-    now = dt.datetime.now(cfg.tz)
-    return [s for s in slots if s > now and not _overlaps(s, s + step, busy)]
+# ---------------------------------------------------------------------------
+# Public tool functions (called by bot_engine via TOOL_REGISTRY)
+# ---------------------------------------------------------------------------
 
-
-# --------------------------------------------------------------------------- public tools
 def check_available_slots(date: str) -> dict[str, Any]:
-    """List the free appointment times on `date` (YYYY-MM-DD)."""
-    cfg = get_settings()
+    """List the free appointment times on *date* (YYYY-MM-DD)."""
+    cfg = _load_settings()
     try:
         day = _parse_date(date)
     except ValueError as exc:
@@ -258,13 +341,14 @@ def check_available_slots(date: str) -> dict[str, Any]:
         "date": day.isoformat(),
         "weekday": f"{day:%A}",
         "available_slots": free,
-        "message": f"{len(free)} slot(s) free." if free else "No free slots on this day.",
+        "message": f"{len(free)} slot(s) available." if free else "No free slots on this day.",
     }
 
 
 def book_appointment(patient_name: str, date: str, time: str) -> dict[str, Any]:
-    """Book a slot for `patient_name` on `date` (YYYY-MM-DD) at `time` (HH:MM)."""
-    cfg = get_settings()
+    """Book a slot for *patient_name* on *date* (YYYY-MM-DD) at *time* (HH:MM)."""
+    cfg = _load_settings()
+
     patient_name = (patient_name or "").strip()
     if len(patient_name) < 2:
         return {"success": False, "error": "A valid patient name is required."}
@@ -282,7 +366,7 @@ def book_appointment(patient_name: str, date: str, time: str) -> dict[str, Any]:
     start = dt.datetime.combine(day, start_time, tzinfo=cfg.tz)
     end = start + dt.timedelta(minutes=cfg.slot_minutes)
 
-    # Lock + re-check so the slot cannot be double-booked.
+    # Lock + re-check to prevent double-booking under concurrent requests.
     with _booking_lock:
         free = _free_slots(day, cfg)
         if start not in free:
