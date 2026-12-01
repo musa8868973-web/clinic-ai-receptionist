@@ -202,18 +202,23 @@
   function syncViewport() {
     if (!window.visualViewport || !els.app) return;
     const vv = window.visualViewport;
-    if (vv.height < window.innerHeight - 50) {
+    if (window.innerWidth <= 720 || vv.height < window.innerHeight - 50) {
       els.app.style.height = vv.height + 'px';
+      els.app.style.top = vv.offsetTop + 'px';
       window.scrollTo(0, 0);
       scrollDown();
     } else {
       els.app.style.height = '';
+      els.app.style.top = '';
     }
   }
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', syncViewport);
     window.visualViewport.addEventListener('scroll', () => {
-      if (window.visualViewport.height < window.innerHeight - 50) window.scrollTo(0, 0);
+      if (window.innerWidth <= 720 || window.visualViewport.height < window.innerHeight - 50) {
+        if (els.app) els.app.style.top = window.visualViewport.offsetTop + 'px';
+        window.scrollTo(0, 0);
+      }
     });
   }
   els.input.addEventListener('focus', () => {
