@@ -76,8 +76,18 @@ def get_token_path() -> Path:
     return _resolve_path(_env("GOOGLE_TOKEN_FILE", "token.json"))
 
 
+def is_vercel() -> bool:
+    return bool(_env("VERCEL"))
+
+
 def get_mock_bookings_path() -> Path:
-    return _resolve_path(_env("MOCK_BOOKINGS_FILE", "data/mock_bookings.json"))
+    raw = _env("MOCK_BOOKINGS_FILE", "data/mock_bookings.json")
+    p = Path(raw)
+    if p.is_absolute():
+        return p
+    if is_vercel():
+        return Path("/tmp") / p.name
+    return ROOT_DIR / p
 
 
 # ---------------------------------------------------------------------------

@@ -223,7 +223,10 @@ def _google_service() -> Any:
             )
             creds = flow.run_local_server(port=0)  # one-time browser sign-in
 
-        cfg.token_path.write_text(creds.to_json(), encoding="utf-8")
+        try:
+            cfg.token_path.write_text(creds.to_json(), encoding="utf-8")
+        except OSError as exc:
+            logger.warning("Could not persist refreshed Google token: %s", exc)
 
     return build("calendar", "v3", credentials=creds, cache_discovery=False)
 
