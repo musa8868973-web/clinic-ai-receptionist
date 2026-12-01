@@ -351,7 +351,12 @@ class ClinicBot:
             except OpenAIError as exc:
                 del self.history[checkpoint:]  # roll back the unanswered turn
                 # Log the technical detail but don't surface it to the caller.
-                logger.error("LLM request failed: %s", type(exc).__name__)
+                                logger.error(
+                    "LLM request failed: %s (status=%s) %s",
+                    type(exc).__name__,
+                    getattr(exc, "status_code", None),
+                    str(exc)[:300],
+                )
                 raise BotError("The AI service could not be reached.") from exc
 
             message = response.choices[0].message
